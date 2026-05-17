@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Snake - Belajar Web Dev</title>
+    <style>
+        /* ==================== CSS: TAMPILAN & LAYOUT ==================== */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            /* Background dark minimalis futuristik */
+            background-color: #0a0a12;
+            color: #e0e0e0;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        .game-wrapper {
+            /* Container utama dengan efek neumorphism + cyberpunk glow */
+            background: #12121e;
+            padding: 2rem;
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            box-shadow: 
+                0 10px 40px rgba(0, 0, 0, 0.7),
+                0 0 30px rgba(0, 243, 255, 0.08),
+                inset 0 1px 0 rgba(255, 255, 255, 0.05);
+            text-align: center;
+            max-width: 95vw;
+        }
+
+        .title {
+            font-size: 2.2rem;
+            margin-bottom: 0.5rem;
+            letter-spacing: 2px;
+            background: linear-gradient(90deg, #00f3ff, #ff007f);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 0 15px rgba(0, 243, 255, 0.3);
+        }
+
+        .scoreboard {
+            font-size: 1.1rem;
+            margin-bottom: 1rem;
+            color: #00f3ff;
+            font-weight: 600;
+            letter-spacing: 1px;
+            background: rgba(0, 243, 255, 0.05);
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            display: inline-block;
+        }
+
+        #gameCanvas {
+            background: #0d0d14;
+            border-radius: 12px;
+            /* Bayangan dalam + glow luar agar canvas terlihat "mengambang" */
+            box-shadow: 
+                inset 0 0 20px rgba(0, 0, 0, 0.9),
+                0 0 12px rgba(0, 243, 255, 0.15);
+            display: block;
+            margin: 0 auto;
+            cursor: pointer;
+        }
+
+        .controls {
+            margin-top: 1.5rem;
+        }
+
+        .btn-neon {
+            background: transparent;
+            color: #ff007f;
+            border: 2px solid #ff007f;
+            padding: 0.8rem 1.8rem;
+            font-size: 1rem;
+            font-weight: 600;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+            box-shadow: 0 0 8px rgba(255, 0, 127, 0.2);
+            letter-spacing: 0.5px;
+        }
+
+        /* Animasi hover & active pada tombol */
+        .btn-neon:hover {
+            background: #ff007f;
+            color: #0a0a12;
+            box-shadow: 0 0 25px rgba(255, 0, 127, 0.5);
+            transform: translateY(-3px);
+        }
+
+        .btn-neon:active {
+            transform: translateY(0);
+            box-shadow: 0 0 10px rgba(255, 0, 127, 0.3);
+        }
+
+        .hint {
+            margin-top: 1.2rem;
+            font-size: 0.85rem;
+            color: #555;
+            letter-spacing: 0.3px;
+        }
+    </style>
+</head>
+<body>
+    <!-- ==================== HTML: STRUKTUR GAME ==================== -->
+    <div class="game-wrapper">
+        <h1 class="title">⚡ NEON SNAKE</h1>
+        <div class="scoreboard">SKOR: <span id="score">0</span></div>
+        <canvas id="gameCanvas" width="400" height="400"></canvas>
+        <div class="controls">
+            <button id="restartBtn" class="btn-neon">Mulai Kembali</button>
+        </div>
+        <p class="hint">Gunakan tombol panah ⬆️⬇️⬅️➡️ atau WASD untuk bergerak</p>
+    </div>
+
+    <!-- ==================== JAVASCRIPT: LOGIKA GAME ==================== -->
+    <script>
+        // 1. Inisialisasi Elemen & Konfigurasi Dasar
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const restartBtn = document.getElementById('restartBtn');
+
+        const GRID_SIZE = 20; // Ukuran 1 kotak dalam pixel
+        const TILE_COUNT = canvas.width / GRID_SIZE; // 20x20 grid
+        let GAME_SPEED = 110; // Kecepatan update (ms). Makin kecil = makin cepat
+
+        // State (keadaan) game
+        let snake = [{x: 10, y: 10}]; // Array berisi koordinat tubuh ular
+        let food = {x: 15, y: 15};
+        let dx = 0, dy = 0; // Arah gerakan (delta X & Y)
+        let score = 0;
+        let gameRunning = false;
+        let gameLoop = null; // Penampung setInterval
+
+        // 2. Fungsi Reset / Inisialisasi
+        function resetGame() {
+            snake = [{x: 10, y: 10}];
+            food = spawnFood();
+            dx = 0; dy = 0;
+            score = 0;
+            scoreEl.textContent = score;
+            gameRunning = false;
+            if (gameLoop) clearInterval(gameLoop);
+            draw(); // Gambar frame awal
+        }
+
+        // 3. Fungsi Memulai Game Loop
+        function startGame() {
+            if (gameRunning) return;
+            gameRunning = true;
+            gameLoop = setInterval(update, GAME_SPEED);
+        }
+
+        // 4. Game Loop Utama (dipanggil berulang tiap GAME_SPEED ms)
+        function update() {
+            if (!gameRunning) return;
+            moveSnake();
+            if (checkCollision()) {
+                gameOver();
+                return;
+            }
+            checkFood();
+            draw();
+        }
+
+        // 5. Logika Gerakan Ular
+        function moveSnake() {
+            const head = {x: snake[0].x + dx, y: snake[0].y + dy};
+            snake.unshift(head); // Tambah kepala baru di depan array
+
+            // Jika tidak memakan makanan, hapus ekor agar panjang tetap
+            if (head.x !== food.x || head.y !== food.y) {
+                snake.pop();
+            }
+        }
+
+        // 6. Deteksi Tabrakan
+        function checkCollision() {
+            const head = snake[0];
+            // Tabrakan dinding (keluar grid 0-19)
+            if (head.x < 0 || head.x >= TILE_COUNT || head.y < 0 || head.y >= TILE_COUNT) return true;
+            
+            // Tabrakan diri sendiri (cek dari index 1 karena index 0 adalah kepala)
+            for (let i = 1; i < snake.length; i++) {
+                if (head.x === snake[i].x && head.y === snake[i].y) return true;
+            }
+            return false;
+        }
+
+        // 7. Logika Makan & Skor
+        function checkFood() {
+            const head = snake[0];
+            if (head.x === food.x && head.y === food.y) {
+                score += 10;
+                scoreEl.textContent = score;
+                food = spawnFood();
+                // Ekor TIDAK dihapus di moveSnake, sehingga ular bertambah panjang
+            }
+        }
+
+        // 8. Spawn Makanan di Posisi Random (tidak menimpa ular)
+        function spawnFood() {
+            let newFood;
+            let isOnSnake = true;
+            while (isOnSnake) {
+                newFood = {
+                    x: Math.floor(Math.random() * TILE_COUNT),
+                    y: Math.floor(Math.random() * TILE_COUNT)
+                };
+                isOnSnake = snake.some(part => part.x === newFood.x && part.y === newFood.y);
+            }
+            return newFood;
+        }
+
+        // 9. Fungsi Menggambar ke Canvas
+        function draw() {
+            // Bersihkan layar
+            ctx.fillStyle = '#0d0d14';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Gambar grid halus
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+            for (let i = 0; i <= TILE_COUNT; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * GRID_SIZE, 0); ctx.lineTo(i * GRID_SIZE, canvas.height);
+                ctx.moveTo(0, i * GRID_SIZE); ctx.lineTo(canvas.width, i * GRID_SIZE);
+                ctx.stroke();
+            }
+
+            // Gambar Makanan (lingkaran neon pink)
+            ctx.fillStyle = '#ff007f';
+            ctx.shadowColor = '#ff007f';
+            ctx.shadowBlur = 15;
+            ctx.beginPath();
+            ctx.arc(food.x * GRID_SIZE + GRID_SIZE/2, food.y * GRID_SIZE + GRID_SIZE/2, GRID_SIZE/2 - 2, 0, Math.PI*2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            // Gambar Ular
+            snake.forEach((part, index) => {
+                const isHead = index === 0;
+                ctx.fillStyle = isHead ? '#00f3ff' : `rgba(0, 243, 255, 0.6)`;
+                if (isHead) {
+                    ctx.shadowColor = '#00f3ff';
+                    ctx.shadowBlur = 12;
+                }
+                ctx.fillRect(part.x * GRID_SIZE + 1, part.y * GRID_SIZE + 1, GRID_SIZE - 2, GRID_SIZE - 2);
+                ctx.shadowBlur = 0;
+            });
+        }
+
+        // 10. Tampilan Game Over
+        function gameOver() {
+            gameRunning = false;
+            clearInterval(gameLoop);
+            ctx.fillStyle = 'rgba(10, 10, 18, 0.85)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.font = 'bold 26px system-ui';
+            ctx.fillStyle = '#ff007f';
+            ctx.textAlign = 'center';
+            ctx.fillText('GAME OVER', canvas.width/2, canvas.height/2 - 10);
+            
+            ctx.font = '16px system-ui';
+            ctx.fillStyle = '#ccc';
+            ctx.fillText(`Skor Akhir: ${score}`, canvas.width/2, canvas.height/2 + 20);
+        }
+
+        // 11. Input Keyboard
+        document.addEventListener('keydown', (e) => {
+            if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+
+            // Cegah ular berbalik 180° secara instan
+            const goingUp = dy === -1, goingDown = dy === 1;
+            const goingRight = dx === 1, goingLeft = dx === -1;
+
+            switch(e.key) {
+                case 'ArrowUp': case 'w': case 'W': if (!goingDown) { dx = 0; dy = -1; } break;
+                case 'ArrowDown': case 's': case 'S': if (!goingUp) { dx = 0; dy = 1; } break;
+                case 'ArrowLeft': case 'a': case 'A': if (!goingRight) { dx = -1; dy = 0; } break;
+                case 'ArrowRight': case 'd': case 'D': if (!goingLeft) { dx = 1; dy = 0; } break;
+            }
+
+            // Mulai game otomatis saat arah pertama ditekan
+            if (!gameRunning) startGame();
+        });
+
+        // 12. Event Tombol Restart
+        restartBtn.addEventListener('click', () => {
+            resetGame();
+            startGame();
+        });
+
+        // Jalankan reset pertama kali saat halaman dimuat
+        resetGame();
+    </script>
+</body>
+</html>
